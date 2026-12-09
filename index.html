@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Session collage · Toulouse</title>
+<meta name="description" content="Carte des panneaux d'expression libre de Toulouse : itinéraires de collage calculés sur le réseau routier réel, par secteur ou à partir d'un panneau de départ, avec feuille de route pour Waze.">
+<meta name="theme-color" content="#021692">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Collage">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,100..900;1,62..125,100..900&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+/*
+  VOICE   outil de terrain de campagne : direct, lisible en plein soleil
+  IDEA    la charte « Avec Édouard » : bleu roi, rouge, dégradé orange→rouge pour l'action
+  PICTURE la carte et la tournée numérotée, tracée sur les vraies rues
+  COLOUR  bleu #021692 · rouge #E60000 · dégradé #FE7D34→#E60201 · blanc
+  TYPE    Archivo : titres larges, gras, en capitales ; surtitres avec tiret rouge
+*/
+:root{--bleu:#021692;--bleu2:#3444ab;--rouge:#e60000;--orange:#fe7d34;--ok:#18a058;
+  --grad:linear-gradient(90deg,#fe7d34 0%,#f2401b 55%,#e60201 100%);
+  --ink:#0d1440;--mute:#5d6494;--line:#e2e5f2;--edge:#b3b9de;--bg:#fff;--soft:#f4f5fb;--title:#021692}
+@media (prefers-color-scheme:dark){:root{--ink:#eef0ff;--mute:#a3a9d6;--line:#252d6e;--edge:#3a4390;--bg:#060a2e;--soft:#0e1548;--title:#aab4ff}}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;font:16px/1.45 Archivo,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg);
+  display:grid;grid-template-rows:auto 44vh minmax(0,1fr);height:100vh;overflow:hidden}
+@supports (height:1dvh){body{grid-template-rows:auto 44dvh minmax(0,1fr);height:100dvh}}
+@media (min-width:900px){body{grid-template-columns:430px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .top{grid-column:1;grid-row:1}#panel{grid-column:1;grid-row:2;border-right:1px solid var(--line)}#map{grid-column:2;grid-row:1/3}}
+button,input,select{font:inherit}
+:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--bleu);color:#fff;
+  padding:calc(10px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 12px max(16px,env(safe-area-inset-left,0px))}
+.kick{display:flex;align-items:center;gap:8px;margin:0 0 3px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;opacity:.9}
+.kick::before{content:"";width:16px;height:2px;background:#ff2b2b}
+.top h1{margin:0;font-size:24px;line-height:1;font-weight:800;font-style:italic;font-stretch:125%;text-transform:uppercase;letter-spacing:-.01em}
+.prog{flex:none;text-align:right;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;line-height:1.2}
+.prog b{font-size:22px;font-weight:800;font-stretch:125%;letter-spacing:0}
+.bar{display:block;width:96px;height:6px;margin:6px 0 0 auto;background:rgba(255,255,255,.22);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--grad);transition:width .3s}
+</style>
+<header class="top">
+  <div>
+    <p class="kick">Toulouse · expression libre</p>
+    <h1>Session collage</h1>
+  </div>
+  <div class="prog" aria-live="polite"><b id="doneCount">0</b> / <span id="total">0</span> faits<span class="bar"><i id="doneBar"></i></span></div>
+</header>
+
+<style>
+#map{background:#e8eaf3;z-index:0}
+.pinw{background:none;border:0}
+.pin{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
+.pin::before{content:"";width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid var(--bleu);box-shadow:0 1px 3px rgba(2,22,146,.45)}
+.pin.dim::before{opacity:.7}
+.pin.grp::before{border-color:var(--gc)}
+.pin.done::before{background:var(--ok);border-color:#fff}
+.pin.num::before{display:none}
+.pin.num span{display:block;width:30px;height:30px;border-radius:50%;background:var(--bleu);border:2px solid #fff;color:#fff;
+  font:800 13px/26px Archivo,sans-serif;font-stretch:115%;text-align:center;box-shadow:0 2px 6px rgba(2,22,146,.45)}
+.pin.num.start span{background:var(--rouge);box-shadow:0 0 0 3px rgba(254,125,52,.6),0 2px 6px rgba(0,0,0,.35)}
+.pin.num.done span{background:var(--ok)}
+.legend{background:rgba(255,255,255,.95);color:#0d1440;padding:6px 10px;font:600 12px/1.2 Archivo,sans-serif;display:flex;flex-wrap:wrap;gap:10px;box-shadow:0 1px 4px rgba(2,22,146,.25)}
+.legend span{display:flex;align-items:center;gap:5px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;background:#fff;border:3px solid #021692}
+.legend i.s{background:#021692}
+.legend i.r{background:#e60000;border-color:#e60000}
+.legend i.d{background:var(--ok);border-color:var(--ok)}
+.legend i.g{border:0;background:conic-gradient(#4f6bff 0 25%,#fe7d34 0 50%,#00a19a 0 75%,#9b51e0 0)}
+.fitall{background:#fff;color:#021692;border:0;min-height:36px;padding:0 12px;font:700 13px Archivo,sans-serif;box-shadow:0 1px 4px rgba(2,22,146,.3);cursor:pointer}
+.basesw{display:flex;gap:2px;padding:3px;background:#fff;box-shadow:0 1px 4px rgba(2,22,146,.3)}
+.basesw button{border:0;background:none;min-height:32px;padding:0 10px;font:700 13px Archivo,sans-serif;color:#4150ad;cursor:pointer}
+.basesw button[aria-pressed=true]{background:#021692;color:#fff}
+.me{width:16px;height:16px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.25)}
+.leaflet-popup-content-wrapper{border-radius:14px}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--bg);color:var(--ink)}
+.leaflet-popup-content{margin:14px 16px;font:15px/1.4 Archivo,sans-serif}
+.pop p{margin:0}
+.pop-k{font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--rouge);margin-bottom:3px!important}
+.pop-a{font-weight:800;font-size:16px;color:var(--title)}
+.pop-c{color:var(--mute);font-size:14px;margin-top:2px!important}
+.pop-g{display:flex;align-items:center;gap:6px;margin-top:4px!important;font-size:13px;color:var(--mute)}
+.pop-g i{width:10px;height:10px;border-radius:50%}
+.pop-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+</style>
+<div id="map" role="application" aria-label="Carte des panneaux d'expression libre"></div>
+
+<style>
+#panel{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  padding:0 max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.blk{padding:18px 0;border-bottom:1px solid var(--line)}
+.blk h2{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-size:12.5px;line-height:1.2;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--title)}
+.blk h2::before{content:"";flex:none;width:18px;height:2px;background:var(--rouge)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.row h2{margin:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border:0;border-radius:0;
+  background:var(--grad);color:#fff!important;font-weight:700;font-size:15px;text-decoration:none!important;cursor:pointer;white-space:nowrap}
+.btn.ghost{background:transparent;color:var(--title)!important;border:1px solid var(--edge)}
+.btn.sm{min-height:38px;padding:0 12px;font-size:14px}
+.btn.wide{width:100%}
+.btn[disabled]{opacity:.6}
+.btn svg{width:18px;height:18px;flex:none}
+.tabs,.seg{display:grid;gap:0;border:1px solid var(--edge)}
+.tabs{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:16px}
+.tabs button{min-height:46px;border:0;background:none;font-weight:800;font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--title);cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--bleu);color:#fff}
+#panel[data-tab=sector] .only-custom,#panel[data-tab=custom] .only-sector{display:none}
+.startcard{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;background:var(--soft);margin-bottom:10px}
+.startcard.empty{color:var(--mute);font-size:15px}
+.startcard b{display:block;font-size:16px;color:var(--title)}
+.startcard small{display:block;color:var(--mute);font-size:14px}
+.sel{display:block;width:100%;min-height:44px;margin:0 0 8px;padding:0 12px;border:1px solid var(--edge);border-radius:0;background:var(--bg);color:var(--ink);font-size:16px}
+.dot{flex:none;width:30px;height:30px;border-radius:50%;background:var(--rouge);color:#fff;font:800 13px/30px Archivo,sans-serif;text-align:center;box-shadow:0 0 0 3px rgba(254,125,52,.5)}
+.big{font-size:40px;line-height:1;font-weight:800;font-stretch:125%;color:var(--title)}
+input[type=range]{width:100%;height:36px;margin:10px 0 0;accent-color:var(--bleu)}
+.scale{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
+.hint{margin:8px 0 0;font-size:13px;color:var(--mute)}
+.seg{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px}
+.seg label{position:relative}
+.seg input{position:absolute;opacity:0;inset:0;margin:0}
+.seg span{display:flex;align-items:center;justify-content:center;min-height:42px;font-weight:700;font-size:15px;color:var(--title);cursor:pointer}
+.seg input:checked+span{background:var(--bleu);color:#fff}
+.seg input:focus-visible+span{outline:3px solid var(--orange)}
+.tog{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer;font-size:15px}
+.tog input{appearance:none;-webkit-appearance:none;flex:none;width:46px;height:28px;border-radius:14px;background:var(--line);position:relative;margin:0;cursor:pointer;transition:background .2s}
+.tog input::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+.tog input:checked{background:var(--bleu)}
+.tog input:checked::after{transform:translateX(18px)}
+.chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.chip{display:grid;grid-template-columns:12px minmax(0,1fr);column-gap:10px;align-items:center;text-align:left;min-height:62px;padding:9px 12px;
+  border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);cursor:pointer;box-shadow:0 2px 10px rgba(2,22,146,.06)}
+.chip i{grid-row:1/3;width:12px;height:12px;border-radius:50%;background:var(--gc)}
+.chip b{font-size:15px;line-height:1.2;font-weight:800;color:var(--title)}
+.chip small{font-size:13px;line-height:1.3;color:var(--mute)}
+.chip[aria-pressed=true]{border-color:var(--bleu);box-shadow:inset 0 0 0 1px var(--bleu);background:var(--soft)}
+.chip.all-done small{color:var(--ok);font-weight:700}
+.nw{white-space:nowrap}
+</style>
+<main id="panel" data-tab="custom">
+  <div class="tabs" role="tablist" aria-label="Type d'itinéraire">
+    <button type="button" role="tab" data-tab="custom" aria-selected="true">Sur mesure</button>
+    <button type="button" role="tab" data-tab="sector" aria-selected="false">Par secteur</button>
+  </div>
+
+  <section class="blk only-sector">
+    <h2>Secteurs préenregistrés</h2>
+    <div id="chips" class="chips"></div>
+    <p class="hint">7 secteurs de 7 panneaux. Chaque itinéraire est le plus court sur le réseau réel et commence du côté du centre-ville (Capitole) ; en boucle, il part du panneau le plus proche du centre.</p>
+  </section>
+
+  <section class="blk only-custom">
+    <h2>Point de départ</h2>
+    <div id="startCard" class="startcard empty">Touchez un panneau sur la carte, puis « Partir d'ici ».</div>
+    <select id="startSel" class="sel" aria-label="Choisir le panneau de départ dans la liste"><option value="">Choisir le départ dans la liste…</option></select>
+    <button id="geoBtn" class="btn ghost wide" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Partir du panneau le plus proche de moi</button>
+  </section>
+
+  <section class="blk only-custom">
+    <div class="row"><h2>Nombre de panneaux</h2><output id="nOut" class="big" for="nRange">8</output></div>
+    <input type="range" id="nRange" min="2" max="15" value="8" step="1" aria-label="Nombre de panneaux à faire, départ compris">
+    <div class="scale"><span>2</span><span id="nMax">15</span></div>
+    <p class="hint">Départ compris, 15 au maximum. L'appli choisit les panneaux les plus proches en temps de trajet et l'ordre le plus rapide.</p>
+  </section>
+
+  <section class="blk">
+    <h2>Options</h2>
+    <div class="seg" role="radiogroup" aria-label="Moyen de déplacement">
+      <label><input type="radio" name="mode" value="voiture" checked><span>Voiture</span></label>
+      <label><input type="radio" name="mode" value="velo"><span>Vélo</span></label>
+      <label><input type="radio" name="mode" value="pied"><span>À pied</span></label>
+    </div>
+    <label class="tog"><input type="checkbox" id="loopChk"><span>Revenir au point de départ (boucle)</span></label>
+    <label class="tog"><input type="checkbox" id="skipChk" checked><span>Ne pas proposer les panneaux déjà faits</span></label>
+  </section>
+
+<style>
+.sec-t{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-weight:800;color:var(--title)}
+.sec-t i{width:12px;height:12px;border-radius:50%;background:var(--gc)}
+.stats{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:14px;overflow:hidden;color:#fff;
+  background:linear-gradient(120deg,#021692 0%,#3444ab 100%);box-shadow:0 8px 24px rgba(2,22,146,.18)}
+.stats::after{content:"";position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(rgba(255,255,255,.18) 1px,transparent 1.3px);background-size:10px 10px;
+  -webkit-mask-image:linear-gradient(90deg,transparent 35%,#000);mask-image:linear-gradient(90deg,transparent 35%,#000)}
+.stats div{position:relative;z-index:1;padding:12px 14px}
+.stats div+div{border-left:1px solid rgba(255,255,255,.18)}
+.stats b{display:block;font-size:22px;line-height:1.1;font-weight:800;font-stretch:112%;white-space:nowrap}
+.stats span{font-size:12.5px;opacity:.85}
+.netinfo{display:grid;grid-template-columns:14px minmax(0,1fr);column-gap:8px;row-gap:4px;align-items:baseline;margin:10px 0 0;font-size:13px;color:var(--mute)}
+.netinfo .retry{grid-column:2;justify-self:start}
+.netinfo b{flex:none;font-weight:800;color:var(--ok)}
+.netinfo.wait b{color:var(--orange)}
+.netinfo.err b{color:var(--rouge)}
+.retry{border:0;background:none;padding:0;color:var(--title);font-weight:800;font-size:13px;text-decoration:underline;cursor:pointer}
+.note{margin:6px 0 12px;font-size:13px;color:var(--mute)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:4px}
+.stops{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:10px}
+.stop{display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;padding:12px;border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 10px rgba(2,22,146,.05)}
+.n{width:34px;height:34px;border-radius:50%;background:var(--bleu);color:#fff;font-size:14px;font-weight:800;font-stretch:115%;line-height:34px;text-align:center}
+.stop.first .n{background:var(--rouge);box-shadow:0 0 0 3px rgba(254,125,52,.5)}
+.stop.is-done{background:var(--soft)}
+.stop.is-done .n{background:var(--ok)}
+.stop.is-done .addr{text-decoration:line-through;text-decoration-thickness:2px;opacity:.6}
+.addr{display:block;margin:0;padding:0;border:0;background:none;color:var(--title);text-align:left;font-weight:800;font-size:16px;line-height:1.3;cursor:pointer}
+.cmp{margin:2px 0 0;color:var(--mute);font-size:14px}
+.leg{margin:4px 0 0;font-size:13px;color:var(--mute)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chk{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 12px;border:1px solid var(--edge);font-weight:700;font-size:14px;color:var(--title);cursor:pointer;user-select:none}
+.chk input{width:20px;height:20px;margin:0;accent-color:var(--ok)}
+.chk:has(input:checked){background:var(--ok);border-color:var(--ok);color:#fff}
+.back{display:flex;gap:12px;align-items:center;padding:4px 12px;color:var(--mute);font-size:14px}
+.emptystate{margin:0;padding-left:20px;color:var(--mute);font-size:15px}
+.emptystate li{margin:4px 0}
+.foot{padding:18px 0 8px;font-size:12.5px;color:var(--mute);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.foot p{margin:0}
+.linkbtn{background:none;border:0;padding:8px 0;color:var(--rouge);font-weight:800;font-size:14px;cursor:pointer;text-decoration:underline}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);max-width:calc(100vw - 32px);
+  background:var(--bleu);color:#fff;padding:12px 16px;font-size:15px;font-weight:600;box-shadow:0 6px 20px rgba(2,22,146,.35);opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:1000}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+  <section class="blk" id="resBlk" aria-live="polite">
+    <h2>Feuille de route</h2>
+    <div id="summary"></div>
+    <div id="tools" class="tools"></div>
+    <ol id="stops" class="stops"></ol>
+    <p id="emptySec" class="note only-sector">Choisissez un secteur ci-dessus pour afficher son itinéraire.</p>
+    <ol id="empty" class="emptystate only-custom">
+      <li>Touchez un panneau sur la carte et choisissez « Partir d'ici » (ou utilisez votre position).</li>
+      <li>Réglez le nombre de panneaux à faire (15 au maximum).</li>
+      <li>Suivez les étapes : « Waze » lance le guidage, « Copier » copie l'adresse, et cochez « Fait » au fur et à mesure.</li>
+    </ol>
+  </section>
+
+  <footer class="foot">
+    <p>Cases « fait » enregistrées sur cet appareil.<br>Itinéraires : OSRM et FOSSGIS, données © OpenStreetMap. Fonds © Esri, OpenStreetMap, CyclOSM.</p>
+    <button id="resetBtn" class="linkbtn" type="button">Tout décocher</button>
+  </footer>
+</main>
+<div id="toast" role="status"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+{
+/* ---------- Données (49 panneaux) : [id, lat, lon, adresse, complément] ---------- */
+const RAW = [
+["568", 43.611206, 1.429495, "Place Alphonse Jourdain", ""],
+["569", 43.596499, 1.483871, "Avenue de Castres", "Face 174"],
+["570", 43.579186, 1.483092, "Place de l'Ormeau", "A côté de la Banque Populaire"],
+["571", 43.567674, 1.464428, "Chemin des Maraîchers", "Devant Métro Pharmacie"],
+["572", 43.573798, 1.452466, "21 avenue des écoles jules julien", "Devant l'école"],
+["573", 43.57952, 1.459123, "Avenue Albert Bedouce", "Métro Bedouce - angle rue Virgile"],
+["574", 43.597058, 1.4557, "21 allées Paul Sabatier", ""],
+["575", 43.595672, 1.419723, "Barrière de Lombez", ""],
+["576", 43.600696, 1.428555, "Rue Bourrassol - place des Abattoirs", ""],
+["577", 43.611483, 1.419064, "Boulevard de Suisse - boulevard de l'Embouchure", ""],
+["578", 43.626965, 1.433317, "Barrière de Paris - angle boulevard de Suisse", ""],
+["579", 43.598092, 1.419902, "Barrière de Bayonne - boulevard Jean Brunhes", ""],
+["580", 43.599102, 1.403851, "Voie du TOEC - Zénith", ""],
+["581", 43.591852, 1.479124, "Rue Xavier Darrasse", "Angle chemin Barroux"],
+["582", 43.620465, 1.469342, "1 route d'Agde", ""],
+["583", 43.577437, 1.440309, "Place commerciale Empalot", "Côté Jean Moulin"],
+["584", 43.585082, 1.45316, "2 place Russel", ""],
+["585", 43.58454, 1.43717, "Allées Gabriel Bienes", "Face MUPI 371"],
+["586", 43.569148, 1.392557, "Place Bouillère - Basso Cambo", ""],
+["587", 43.564636, 1.398358, "place Martin Luther King", "Angle rue Jérusalem"],
+["588", 43.554147, 1.404705, "Boulevard Thibault - angle avenue de Larrieu à côté du RIS", ""],
+["589", 43.59004, 1.441535, "Rue Gallois", "30 mètres après avenue du Maréchal Juin"],
+["590", 43.608785, 1.434919, "Boulevard Armand Duportal - cité administrative", ""],
+["591", 43.611075, 1.440767, "Boulevard d'Arcole - rue Jean Rancy", ""],
+["592", 43.561849, 1.46247, "Route de Narbonne", "A droite de la sortie Université Paul Sabatier"],
+["593", 43.605271, 1.43271, "Allée de brienne", "Angle Quai Saint-Pierre"],
+["594", 43.564948, 1.410625, "Place des Glieres", "Laffourguette à coté de la mairie annexe"],
+["595", 43.557222, 1.380542, "66 Chemin de Basso Cambo", "Mairie de quartier Saint Simon / Place de l'église"],
+["596", 43.550203, 1.384979, "Rue Albert Carovis", "Devant l'école primaire Tibaous"],
+["597", 43.550051, 1.457598, "Chemin de Pouvourville", "Devant l'école JP Vernon"],
+["598", 43.574518, 1.402137, "Avenue de Tabar", "Angle rue de l'Université, derrière VLS N°220"],
+["599", 43.61231, 1.477473, "Place de Soupetard", ""],
+["600", 43.580367, 1.449595, "61 avenue de l'URSS", "Face métro / gare St Agne"],
+["601", 43.648188, 1.432705, "237 avenue de Fronton", "Devant centre animation Lalande"],
+["602", 43.624012, 1.428329, "Boulevard Silvio Trentin", "Rue François rauzy"],
+["603", 43.609737, 1.42034, "Allée de Brienne", "Avenue Débat Ponsan"],
+["604", 43.606941, 1.429859, "Allée de Barcelone", "Rue du Béarnais"],
+["605", 43.565136, 1.400817, "Allée de Bellefontaine", "Devant école de la 2ème chance"],
+["606", 43.570792, 1.416968, "275 route de Seysses", ""],
+["607", 43.60921, 1.380113, "1 rue René Sentenac", ""],
+["608", 43.618082, 1.397792, "263 Avenue de Casselardit", ""],
+["609", 43.606189, 1.425912, "39 rue des Amidonniers", "Dans l'espace vert"],
+["610", 43.616634, 1.408836, "110 route de Blagnac", "Devant l'école des Sept-Deniers"],
+["611", 43.636223, 1.464052, "Place Cuvier", "Angle rue Francis Lopez"],
+["612", 43.602018, 1.466033, "Place Marius Pinel", ""],
+["613", 43.616554, 1.464228, "Rue Baillaud", "Angle rue Taillandier"],
+["614", 43.581603, 1.389075, "Avenue Passerieu", "Angle avenue de la Dépêche"],
+["615", 43.603654, 1.456428, "Boulevard Jules Michelet", "Angle bd. du professeur Léopold Escande"],
+["616", 43.583353, 1.415034, "Rue Jean Mermoz", "A côté de l'ascenceur du métro"]
+];
+
+/* Secteurs préenregistrés : 7 regroupements géographiques de 7 panneaux, nommés selon leur direction depuis le Capitole */
+const GROUPS = [
+{"key": "centre", "label": "Centre", "ids": ["568", "576", "590", "591", "593", "604", "609"]},
+{"key": "nord-est", "label": "Nord-Est", "ids": ["582", "599", "601", "611", "612", "613", "615"]},
+{"key": "sud-est", "label": "Sud-Est", "ids": ["569", "570", "571", "573", "581", "592", "597"]},
+{"key": "sud", "label": "Sud", "ids": ["572", "574", "583", "584", "585", "589", "600"]},
+{"key": "sud-ouest", "label": "Sud-Ouest", "ids": ["587", "588", "594", "595", "596", "605", "606"]},
+{"key": "ouest", "label": "Ouest", "ids": ["575", "579", "580", "586", "598", "614", "616"]},
+{"key": "nord-ouest", "label": "Nord-Ouest", "ids": ["577", "578", "602", "603", "607", "608", "610"]}
+];
+const GCOL = ['#4f6bff', '#fe7d34', '#00a19a', '#9b51e0', '#e84393', '#c99700', '#6b7280'];
+const CENTER = { lat: 43.60444, lon: 1.44295 };
+
+const P = RAW.map(([id, lat, lon, a, c], i) => ({ i, id: String(id), lat, lon, a, c }));
+const NP = P.length, END = NP;               // END = nœud fictif « fin libre » (coût nul)
+const groupOf = new Array(NP).fill(0);
+GROUPS.forEach((g, gi) => { g.idx = g.ids.map(id => P.findIndex(p => p.id === String(id))).filter(i => i >= 0); g.idx.forEach(i => { groupOf[i] = gi; }); });
+const SPEED = { pied: 4.5, velo: 13, voiture: 22 };       // km/h, seulement pour l'estimation de secours
+const GMODE = { pied: 'walking', velo: 'bicycling', voiture: 'driving' };
+const MODE_TXT = { pied: 'à pied', velo: 'à vélo', voiture: 'en voiture' };
+const NET_TXT = { pied: 'piéton', velo: 'cyclable', voiture: 'routier' };
+const DETOUR = 1.3, GLUE_MIN = 5, NMAX = 15;
+const K_DONE = 'collage-tlse-done-v1', K_SET = 'collage-tlse-settings-v1', K_NET = 'collage-tlse-net-v1-';
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+/* ---------- Distances ---------- */
+const rad = Math.PI / 180;
+function hav(a, b) {
+  const s = Math.sin((b.lat - a.lat) * rad / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lon - a.lon) * rad / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(s));
+}
+const H = [];                                // vol d'oiseau (m)
+for (let i = 0; i < NP; i++) { H.push(new Float64Array(NP)); for (let j = 0; j < NP; j++) H[i][j] = i === j ? 0 : hav(P[i], P[j]); }
+const D = [];                                // matrice d'optimisation (s sur le réseau réel, m en secours), orientée
+for (let i = 0; i <= NP; i++) D.push(new Float64Array(NP + 1));
+let NB = [];
+
+/* ---------- Mémoire locale ---------- */
+const store = {
+  get(k, f) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : f; } catch (e) { return f; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+};
+const done = new Set(store.get(K_DONE, []).map(String));
+const st = Object.assign({ start: null, n: 8, mode: 'voiture', loop: false, skip: true, tab: 'custom', group: null }, store.get(K_SET, {}));
+if (!SPEED[st.mode]) st.mode = 'voiture';
+const saveDone = () => store.set(K_DONE, [...done]);
+const saveSet = () => store.set(K_SET, st);
+const startIdx = () => P.findIndex(p => p.id === st.start);
+
+/* ---------- Réseau réel (OSRM sur OpenStreetMap) ----------
+   Une matrice 49 × 49 de temps et distances réels par moyen de déplacement, chargée une fois puis gardée 30 jours.
+   Si le service ne répond pas, l'appli le dit et repasse au vol d'oiseau. */
+const ROUTERS = {
+  voiture: { table: ['https://router.project-osrm.org/table/v1/driving/', 'https://routing.openstreetmap.de/routed-car/table/v1/driving/'],
+             route: ['https://router.project-osrm.org/route/v1/driving/', 'https://routing.openstreetmap.de/routed-car/route/v1/driving/'] },
+  velo:    { table: ['https://routing.openstreetmap.de/routed-bike/table/v1/bike/'], route: ['https://routing.openstreetmap.de/routed-bike/route/v1/bike/'] },
+  pied:    { table: ['https://routing.openstreetmap.de/routed-foot/table/v1/foot/'], route: ['https://routing.openstreetmap.de/routed-foot/route/v1/foot/'] }
+};
+const COORDS = P.map(p => `${p.lon},${p.lat}`).join(';');
+const NET_VERSION = (() => { let h = 0; for (const ch of COORDS) h = (h * 31 + ch.charCodeAt(0)) | 0; return String(h); })();
+const net = {}, netState = {};
+const roadMode = () => !!net[st.mode];
+
+async function fetchJSON(bases, path, ms) {
+  for (const base of bases) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+    try {
+      const r = await fetch(base + path, { signal: ctl.signal });
+      if (r.ok) { const j = await r.json(); if (j && j.code === 'Ok') return j; }
+    } catch (e) {} finally { clearTimeout(t); }
+  }
+  throw new Error('routing unavailable');
+}
+function validMatrix(m) {
+  return Array.isArray(m) && m.length === NP && m.every(r => Array.isArray(r) && r.length === NP);
+}
+async function loadNet(mode) {
+  if (net[mode] || netState[mode] === 'loading') return;
+  const c = store.get(K_NET + mode, null);
+  if (c && c.v === NET_VERSION && Date.now() - c.t < 30 * 864e5 && validMatrix(c.dur) && validMatrix(c.dist)) {
+    net[mode] = c; netState[mode] = 'ok'; onNet(mode); return;
+  }
+  netState[mode] = 'loading'; if (mode === st.mode) render();
+  try {
+    const j = await fetchJSON(ROUTERS[mode].table, COORDS + '?annotations=duration,distance&skip_waypoints=true', 25000);
+    if (!validMatrix(j.durations) || !validMatrix(j.distances)) throw new Error('bad matrix');
+    net[mode] = { v: NET_VERSION, t: Date.now(), dur: j.durations, dist: j.distances };
+    store.set(K_NET + mode, net[mode]);
+    netState[mode] = 'ok';
+  } catch (e) { netState[mode] = 'error'; }
+  onNet(mode);
+}
+function onNet(mode) {
+  if (mode !== st.mode) return;
+  applyMatrix(); compute(false);
+}
+function applyMatrix() {
+  const m = net[st.mode];
+  for (let i = 0; i < NP; i++) for (let j = 0; j < NP; j++) {
+    const v = m ? m.dur[i][j] : H[i][j];
+    D[i][j] = i === j ? 0 : (v == null ? 1e7 : v);
+  }
+  NB = P.map(p => P.map(q => q.i).filter(j => j !== p.i).sort((x, y) => D[p.i][x] - D[p.i][y]));
+  presetCache.clear();
+}
+function legDist(a, b) { const m = net[st.mode]; const v = m ? m.dist[a][b] : null; return v == null ? H[a][b] * DETOUR : v; }
+function legTime(a, b) {                     // secondes
+  const m = net[st.mode]; const v = m ? m.dur[a][b] : null;
+  return v == null ? H[a][b] * DETOUR / 1000 / SPEED[st.mode] * 3600 : v;
+}
+
+/* ---------- Optimisation de la tournée (coûts orientés : sens uniques) ----------
+   Route interne : [départ, ...étapes, terminal]. Terminal = départ (boucle) ou END (fin libre).
+   Constructions multiples, 2-opt et or-opt orientés, échanges avec les panneaux non retenus,
+   puis recherche exhaustive pour les petites tournées (optimum garanti). */
+function pathCost(r) { let s = 0; for (let k = 1; k < r.length; k++) s += D[r[k - 1]][r[k]]; return s; }
+
+function localSearch(r) {
+  let imp = true, guard = 0;
+  while (imp && guard++ < 2000) {
+    imp = false;
+    const m = r.length;
+    outer: for (let i = 1; i < m - 2; i++) {
+      let inner = 0;
+      for (let j = i + 1; j < m - 1; j++) {
+        inner += D[r[j]][r[j - 1]] - D[r[j - 1]][r[j]];
+        const d = D[r[i - 1]][r[j]] + D[r[i]][r[j + 1]] - D[r[i - 1]][r[i]] - D[r[j]][r[j + 1]] + inner;
+        if (d < -1e-7) {
+          for (let a = i, b = j; a < b; a++, b--) { const t = r[a]; r[a] = r[b]; r[b] = t; }
+          imp = true; break outer;
+        }
+      }
+    }
+    if (imp) continue;
+    for (let L = 1; L <= 3 && !imp; L++) for (let i = 1; i + L - 1 <= m - 2; i++) {
+      const a = r[i - 1], s0 = r[i], s1 = r[i + L - 1], b = r[i + L];
+      let fwd = 0, bwd = 0;
+      for (let t = i; t < i + L - 1; t++) { fwd += D[r[t]][r[t + 1]]; bwd += D[r[t + 1]][r[t]]; }
+      const gain = D[a][s0] + D[s1][b] - D[a][b];
+      let best = -1e-7, bk = -1, rev = false;
+      for (let k = 0; k < m - 1; k++) {
+        if (k >= i - 1 && k <= i + L - 1) continue;
+        const x = r[k], y = r[k + 1], base = D[x][y];
+        const c1 = D[x][s0] + D[s1][y] - base - gain;
+        const c2 = D[x][s1] + D[s0][y] - base - gain + (bwd - fwd);
+        if (c1 < best) { best = c1; bk = k; rev = false; }
+        if (c2 < best) { best = c2; bk = k; rev = true; }
+      }
+      if (bk >= 0) {
+        const seg = r.splice(i, L); if (rev) seg.reverse();
+        r.splice(bk < i ? bk + 1 : bk + 1 - L, 0, ...seg);
+        imp = true; break;
+      }
+    }
+  }
+  return r;
+}
+
+function swapPhase(r, pool) {
+  let imp = true, guard = 0;
+  while (imp && guard++ < 80) {
+    imp = false;
+    for (let p = 1; p < r.length - 1; p++) {
+      const u = r[p], a = r[p - 1], b = r[p + 1];
+      const gain = D[a][u] + D[u][b] - D[a][b];
+      let best = -1e-7, bv = -1, bk = -1;
+      for (const v of pool) for (let k = 0; k < r.length - 1; k++) {
+        if (k === p) continue;
+        const x = k === p - 1 ? a : r[k], y = k === p - 1 ? b : r[k + 1];
+        const c = D[x][v] + D[v][y] - D[x][y] - gain;
+        if (c < best) { best = c; bv = v; bk = k; }
+      }
+      if (bv >= 0) {
+        r.splice(p, 1);
+        r.splice(bk < p ? bk + 1 : bk, 0, bv);
+        pool.delete(bv); pool.add(u);
+        imp = true;
+      }
+    }
+    if (imp) localSearch(r);
+  }
+  return r;
+}
+
+function nearestOrder(s, set) {
+  const left = new Set(set), r = [s];
+  let cur = s;
+  while (left.size) {
+    let bv = -1, bd = Infinity;
+    for (const v of left) if (D[cur][v] < bd) { bd = D[cur][v]; bv = v; }
+    r.push(bv); left.delete(bv); cur = bv;
+  }
+  return r;
+}
+function nnSeed(s, cand, k, first, T) {
+  const left = new Set(cand), r = [s]; let cur = s;
+  if (first >= 0) { r.push(first); left.delete(first); cur = first; }
+  while (r.length <= k) {
+    let bv = -1, bd = Infinity;
+    for (const v of left) if (D[cur][v] < bd) { bd = D[cur][v]; bv = v; }
+    r.push(bv); left.delete(bv); cur = bv;
+  }
+  r.push(T); return r;
+}
+function insSeed(s, cand, k, first, T) {
+  const left = new Set(cand), r = first >= 0 ? [s, first, T] : [s, T];
+  if (first >= 0) left.delete(first);
+  while (r.length - 2 < k) {
+    let best = Infinity, bv = -1, bq = -1;
+    for (const v of left) for (let q = 0; q < r.length - 1; q++) {
+      const c = D[r[q]][v] + D[v][r[q + 1]] - D[r[q]][r[q + 1]];
+      if (c < best) { best = c; bv = v; bq = q; }
+    }
+    r.splice(bq + 1, 0, bv); left.delete(bv);
+  }
+  return r;
+}
+function clusterSeed(s, cand, k, center, T) {
+  const near = cand.slice().sort((x, y) => D[center][x] - D[center][y]).slice(0, k);
+  const r = nearestOrder(s, near); r.push(T); return r;
+}
+function exact(s, cand, k, loop, ub) {
+  let best = ub, bestR = null, budget = 150000;
+  const ok = new Uint8Array(NP); cand.forEach(v => { ok[v] = 1; });
+  const r = [s];
+  const dfs = (cur, cost) => {
+    if (--budget < 0) return;
+    if (r.length === k + 1) { const c = cost + (loop ? D[cur][s] : 0); if (c < best - 1e-7) { best = c; bestR = r.slice(); } return; }
+    for (const v of NB[cur]) {
+      if (!ok[v]) continue;
+      const c = cost + D[cur][v];
+      if (c >= best) break;
+      ok[v] = 0; r.push(v); dfs(v, c); r.pop(); ok[v] = 1;
+      if (budget < 0) return;
+    }
+  };
+  dfs(s, 0);
+  return { r: bestR, complete: budget >= 0 };
+}
+function solve(s, cand, n, loop) {
+  const k = Math.min(n - 1, cand.length), T = loop ? s : END;
+  if (k <= 0) return [s];
+  const byS = cand.slice().sort((x, y) => D[s][x] - D[s][y]);
+  const seeds = [nnSeed(s, cand, k, -1, T), insSeed(s, cand, k, -1, T), clusterSeed(s, cand, k, s, T)];
+  if (k < cand.length) {
+    byS.slice(0, 12).forEach(f => { seeds.push(nnSeed(s, cand, k, f, T)); seeds.push(insSeed(s, cand, k, f, T)); });
+    byS.slice(0, 24).forEach(c => seeds.push(clusterSeed(s, cand, k, c, T)));
+  }
+  let best = null, bc = Infinity;
+  const seen = new Set();
+  for (const r of seeds) {
+    const key = r.join(','); if (seen.has(key)) continue; seen.add(key);
+    const inR = new Set(r);
+    localSearch(r);
+    swapPhase(r, new Set(cand.filter(v => !inR.has(v))));
+    const c = pathCost(r);
+    if (c < bc - 1e-7) { bc = c; best = r; }
+  }
+  if (k <= 9) {
+    const ex = exact(s, cand, k, loop, bc - 1e-7);
+    if (ex.r) best = ex.r.concat([T]);
+  } else {                                     // longues tournées : perturbations + recherche locale (déterministe)
+    let seed = 12345 + s * 7919 + k * 31 + (loop ? 1 : 0);
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    for (let it = 0; it < 120; it++) {
+      const r = best.slice(), inner = r.length - 2;
+      const pool = new Set(cand.filter(v => !r.includes(v))), pa = [...pool];
+      const nsw = pa.length ? Math.floor(rnd() * 3) : 0;
+      for (let q = 0; q < nsw; q++) {
+        const p = 1 + Math.floor(rnd() * inner), v = pa.splice(Math.floor(rnd() * pa.length), 1)[0];
+        pool.delete(v); pool.add(r[p]); r[p] = v;
+      }
+      const cuts = [0, 0, 0].map(() => 1 + Math.floor(rnd() * inner)).sort((a, b) => a - b);
+      if (it % 2 && cuts[0] < cuts[1] && cuts[1] < cuts[2]) {          // double pont : A B C D → A C B D
+        const [a, b, c] = cuts;
+        r.splice(a, c - a, ...r.slice(b, c), ...r.slice(a, b));
+      } else if (cuts[0] < cuts[2]) {
+        r.splice(cuts[0], cuts[2] - cuts[0] + 1, ...r.slice(cuts[0], cuts[2] + 1).reverse());
+      }
+      localSearch(r); swapPhase(r, pool);
+      const c = pathCost(r);
+      if (c < bc - 1e-7) { bc = c; best = r; }
+    }
+  }
+  return best.slice(0, -1);
+}
+
+/* ---------- Itinéraire d'un secteur ---------- */
+const presetCache = new Map();
+const dC = i => hav(CENTER, P[i]);
+function presetMembers(gi) {
+  const all = GROUPS[gi].idx;
+  const left = st.skip ? all.filter(i => !done.has(P[i].id)) : all;
+  return left.length ? left : all;
+}
+function presetRoute(gi) {
+  const mem = presetMembers(gi);
+  const key = [gi, st.mode, roadMode(), st.loop, mem.join(',')].join('|');
+  if (presetCache.has(key)) return presetCache.get(key).slice();
+  let best;
+  if (mem.length < 2) best = mem.slice();
+  else {
+    const byC = mem.slice().sort((a, b) => dC(a) - dC(b));
+    if (st.loop) best = solve(byC[0], mem.filter(i => i !== byC[0]), mem.length, true);
+    else {
+      let bc = Infinity;
+      for (const s of byC) {
+        const r = solve(s, mem.filter(i => i !== s), mem.length, false), c = pathCost(r);
+        if (c < bc - 1e-7) { bc = c; best = r; }
+      }
+      const end = best[best.length - 1];
+      if (dC(end) < dC(best[0])) {             // partir plutôt du côté du centre, si ça ne coûte presque rien
+        const alt = solve(end, mem.filter(i => i !== end), mem.length, false);
+        if (pathCost(alt) <= bc * 1.05) best = alt;
+      }
+    }
+  }
+  presetCache.set(key, best);
+  return best.slice();
+}
+const curGroup = () => GROUPS.findIndex(g => g.key === st.group);
+
+/* ---------- Formats ---------- */
+const nf1 = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+const fmtKm = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${nf1.format(m / 1000)} km`;
+const fmtDur = min => { min = Math.round(min); if (min < 60) return `${min} min`; const h = Math.floor(min / 60), r = min % 60; return `${h} h ${String(r).padStart(2, '0')}`; };
+const addr = p => `${p.a}, Toulouse`;
+const waze = p => `https://waze.com/ul?ll=${p.lat},${p.lon}&navigate=yes`;
+const ll = p => `${p.lat},${p.lon}`;
+
+/* ---------- Carte ---------- */
+const map = L.map('map', { zoomControl: true, attributionControl: true, zoomSnap: 0.5 });
+const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+const BASES = {
+  plan: { label: 'Plan', layers: [
+    [ESRI + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 20, maxNativeZoom: 19, attribution: 'Fond &copy; <a href="https://www.esri.com">Esri</a>, HERE, Garmin, ' + OSM_ATTR }]] },
+  detail: { label: 'Détaillé', layers: [
+    ['https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
+      { subdomains: 'abc', maxZoom: 20, attribution: OSM_ATTR + ', fond OpenStreetMap France' }]] },
+  velo: { label: 'Vélo', layers: [
+    ['https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png',
+      { subdomains: 'abc', maxZoom: 20, attribution: OSM_ATTR + ', fond <a href="https://www.cyclosm.org">CyclOSM</a>' }]] },
+  sat: { label: 'Satellite', layers: [
+    [ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imagerie &copy; <a href="https://www.esri.com">Esri</a>, Maxar, Earthstar Geographics' }],
+    [ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 20, maxNativeZoom: 19, pane: 'shadowPane' }]] }
+};
+const BASE_ORDER = ['plan', 'detail', 'velo', 'sat'];
+let baseGroup = null, tileOk = 0, tileErr = 0;
+const triedBases = new Set();
+function setBase(key, auto) {
+  if (!BASES[key]) key = 'plan';
+  if (baseGroup) map.removeLayer(baseGroup);
+  tileOk = 0; tileErr = 0;
+  if (!auto) triedBases.clear();
+  triedBases.add(key);
+  baseGroup = L.layerGroup(BASES[key].layers.map(([url, opt]) => {
+    const t = L.tileLayer(url, opt);
+    t.on('tileload', () => { tileOk++; });
+    t.on('tileerror', onTileError);
+    return t;
+  })).addTo(map);
+  document.querySelectorAll('.basesw button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.base === key)));
+  st.base = key; saveSet();
+}
+function onTileError() {
+  tileErr++;
+  if (tileOk > 0 || tileErr < 6) return;
+  const next = BASE_ORDER.find(k => !triedBases.has(k));
+  if (next) { setBase(next, true); toast(`Fond de carte indisponible, passage à « ${BASES[next].label} »`); }
+  else if (tileErr === 6) toast('Aucun fond de carte ne se charge : vérifiez la connexion (ou ouvrez la page dans un navigateur)');
+}
+const FIT_ALL = { paddingTopLeft: [20, 56], paddingBottomRight: [20, 44] };
+const allBounds = L.latLngBounds(P.map(p => [p.lat, p.lon]));
+map.fitBounds(allBounds, FIT_ALL);
+
+let route = [];
+let routeLayer = null, meMarker = null;
+
+function icon(i) {
+  const pos = route.indexOf(i), isDone = done.has(P[i].id);
+  let cls = 'pin';
+  if (pos >= 0) cls += ' num' + (pos === 0 ? ' start' : '');
+  if (isDone) cls += ' done';
+  if (pos < 0 && route.length) cls += ' dim';
+  if (st.tab === 'sector' && pos < 0 && !isDone) cls += ' grp';
+  const sz = pos >= 0 ? 36 : 30;
+  return L.divIcon({
+    className: 'pinw', iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2], popupAnchor: [0, -sz / 2 + 4],
+    html: `<div class="${cls}" style="--gc:${GCOL[groupOf[i]]}">${pos >= 0 ? `<span>${pos + 1}</span>` : ''}</div>`
+  });
+}
+
+function popupHtml(i) {
+  const p = P[i], pos = route.indexOf(i), d = done.has(p.id), g = GROUPS[groupOf[i]];
+  const sec = st.tab === 'sector', inCur = sec && g.key === st.group;
+  return `<div class="pop">
+    ${pos >= 0 ? `<p class="pop-k">Étape ${pos + 1}${pos === 0 ? ' · départ' : ''}${d ? ' · fait' : ''}</p>` : (d ? '<p class="pop-k">Fait</p>' : '')}
+    <p class="pop-a">${esc(p.a)}</p>${p.c ? `<p class="pop-c">${esc(p.c)}</p>` : ''}
+    <p class="pop-g"><i style="background:${GCOL[groupOf[i]]}"></i>Secteur ${esc(g.label)}</p>
+    <div class="pop-acts">
+      ${sec && !inCur ? `<button type="button" class="btn sm" data-act="group" data-g="${esc(g.key)}">Faire ce secteur</button>` : ''}
+      ${pos === 0 && !sec ? '' : `<button type="button" class="btn sm${sec ? ' ghost' : ''}" data-act="start" data-i="${i}">Partir d'ici</button>`}
+      <button type="button" class="btn sm ghost" data-act="done" data-i="${i}">${d ? 'Décocher' : 'Marquer fait'}</button>
+      <a class="btn sm ghost" href="${esc(waze(p))}" target="_blank" rel="noopener">Waze</a>
+    </div></div>`;
+}
+
+const markers = P.map(p => {
+  const m = L.marker([p.lat, p.lon], { icon: icon(p.i), title: p.a, riseOnHover: true }).addTo(map);
+  m.bindPopup(() => popupHtml(p.i), { minWidth: 220, maxWidth: 290, autoPanPadding: [24, 24] });
+  return m;
+});
+
+map.on('popupopen', e => {
+  e.popup.getElement().querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
+    const i = +b.dataset.i;
+    map.closePopup();
+    if (b.dataset.act === 'group') selectGroup(b.dataset.g);
+    else if (b.dataset.act === 'start') setStart(i, true);
+    else toggleDone(i);
+  }));
+});
+
+const legend = L.control({ position: 'bottomleft' });
+let legendEl = null;
+legend.onAdd = () => { legendEl = L.DomUtil.create('div', 'legend'); setLegend(); return legendEl; };
+function setLegend() {
+  if (legendEl) legendEl.innerHTML = (st.tab === 'sector' ? '<span><i class="g"></i>Secteur</span>' : '<span><i></i>Panneau</span>') +
+    '<span><i class="r"></i>Départ</span><span><i class="s"></i>Étape</span><span><i class="d"></i>Fait</span>';
+}
+legend.addTo(map);
+
+const fitCtl = L.control({ position: 'topleft' });
+fitCtl.onAdd = () => {
+  const b = L.DomUtil.create('button', 'fitall');
+  b.type = 'button'; b.textContent = 'Tout voir';
+  L.DomEvent.disableClickPropagation(b);
+  b.addEventListener('click', () => map.fitBounds(allBounds, FIT_ALL));
+  return b;
+};
+fitCtl.addTo(map);
+
+const baseCtl = L.control({ position: 'topright' });
+baseCtl.onAdd = () => {
+  const d = L.DomUtil.create('div', 'basesw');
+  d.setAttribute('role', 'group'); d.setAttribute('aria-label', 'Fond de carte');
+  d.innerHTML = BASE_ORDER.map(k => `<button type="button" data-base="${k}" aria-pressed="false">${BASES[k].label}</button>`).join('');
+  L.DomEvent.disableClickPropagation(d);
+  d.addEventListener('click', e => { const b = e.target.closest('[data-base]'); if (b) setBase(b.dataset.base, false); });
+  return d;
+};
+baseCtl.addTo(map);
+setBase(st.base || 'plan', false);
+
+function refreshMarkers() {
+  markers.forEach((m, i) => {
+    m.setIcon(icon(i));
+    const pos = route.indexOf(i);
+    m.setZIndexOffset(pos >= 0 ? 2000 - pos : 0);
+  });
+}
+function routeSeq() { const s = route.slice(); if (st.loop && route.length > 1) s.push(route[0]); return s; }
+function routePts() { return routeSeq().map(i => [P[i].lat, P[i].lon]); }
+
+/* Tracé : d'abord des pointillés entre les étapes, remplacés par le vrai trajet dès que le service le renvoie */
+const geoCache = new Map();
+let geoTimer = 0, geoTicket = 0;
+function drawLine(pts, road) {
+  if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+  if (pts.length < 2) return;
+  routeLayer = L.layerGroup(road ? [
+    L.polyline(pts, { color: '#fff', weight: 8, opacity: .9, interactive: false }),
+    L.polyline(pts, { color: '#021692', weight: 4, opacity: .95, interactive: false })
+  ] : [
+    L.polyline(pts, { color: '#fff', weight: 7, opacity: .85, interactive: false }),
+    L.polyline(pts, { color: '#021692', weight: 3, opacity: .9, dashArray: '2 8', lineCap: 'round', interactive: false })
+  ]).addTo(map);
+}
+function requestGeometry() {
+  clearTimeout(geoTimer);
+  const ticket = ++geoTicket;
+  if (!roadMode() || route.length < 2) return;
+  const seq = routeSeq(), mode = st.mode, key = mode + '|' + seq.join(',');
+  if (geoCache.has(key)) { drawLine(geoCache.get(key), true); return; }
+  geoTimer = setTimeout(async () => {
+    try {
+      const path = seq.map(i => `${P[i].lon},${P[i].lat}`).join(';') + '?overview=full&geometries=geojson';
+      const j = await fetchJSON(ROUTERS[mode].route, path, 15000);
+      const pts = j.routes[0].geometry.coordinates.map(([x, y]) => [y, x]);
+      geoCache.set(key, pts);
+      if (ticket === geoTicket) drawLine(pts, true);
+    } catch (e) { /* on garde les pointillés */ }
+  }, 350);
+}
+function drawRoute(fit) {
+  refreshMarkers();
+  drawLine(route.length > 1 ? routePts() : [], false);
+  requestGeometry();
+  if (fit) fitRoute();
+}
+function fitRoute() {
+  if (route.length > 1) map.fitBounds(L.latLngBounds(routePts()), { paddingTopLeft: [60, 62], paddingBottomRight: [30, 60], maxZoom: 16 });
+  else if (route.length === 1) map.setView([P[route[0]].lat, P[route[0]].lon], 15);
+  else map.fitBounds(allBounds, FIT_ALL);
+}
+
+/* ---------- Calcul + affichage ---------- */
+const nRange = $('#nRange'), nOut = $('#nOut');
+
+function applyTab() {
+  $('#panel').dataset.tab = st.tab;
+  document.querySelectorAll('.tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === st.tab)));
+  setLegend();
+}
+
+function compute(fit) {
+  applyTab();
+  if (st.tab === 'sector') {
+    const gi = curGroup();
+    route = gi >= 0 ? presetRoute(gi) : [];
+    render(); drawRoute(fit); return;
+  }
+  const s = startIdx();
+  if (s < 0) { route = []; render(); drawRoute(fit); return; }
+  const cand = P.filter(p => p.i !== s && !(st.skip && done.has(p.id))).map(p => p.i);
+  const max = Math.max(2, Math.min(NMAX, cand.length + 1));
+  nRange.max = max; $('#nMax').textContent = max;
+  st.n = Math.min(Math.max(2, st.n), max);
+  nRange.value = st.n; nOut.textContent = st.n;
+  route = solve(s, cand, st.n, st.loop);
+  render(); drawRoute(fit);
+}
+
+function stats(r = route) {
+  const legs = [{ d: 0, t: 0 }]; let dist = 0, time = 0;
+  for (let k = 1; k < r.length; k++) { const d = legDist(r[k - 1], r[k]), t = legTime(r[k - 1], r[k]); legs.push({ d, t }); dist += d; time += t; }
+  let back = null;
+  if (st.loop && r.length > 1) { back = { d: legDist(r[r.length - 1], r[0]), t: legTime(r[r.length - 1], r[0]) }; dist += back.d; time += back.t; }
+  return { legs, back, dist, travel: time / 60, glue: r.length * GLUE_MIN };
+}
+
+function gmapsLinks() {
+  const pts = routeSeq(), out = [];
+  for (let a = 0; a < pts.length - 1; a += 9) {
+    const seg = pts.slice(a, a + 10);
+    if (seg.length < 2) break;
+    const mid = seg.slice(1, -1).map(i => ll(P[i])).join('|');
+    const url = 'https://www.google.com/maps/dir/?api=1&origin=' + ll(P[seg[0]]) + '&destination=' + ll(P[seg[seg.length - 1]]) +
+      (mid ? '&waypoints=' + encodeURIComponent(mid) : '') + '&travelmode=' + GMODE[st.mode];
+    const lastN = a + seg.length > route.length ? 'retour' : a + seg.length;
+    out.push({ url, label: pts.length <= 10 ? 'Tout le trajet dans Google Maps' : `Google Maps · étapes ${a + 1} → ${lastN}` });
+  }
+  return out;
+}
+
+function netInfo() {
+  const s = netState[st.mode];
+  if (roadMode()) return `<p class="netinfo"><b>✓</b><span>Ordre, distances et temps calculés sur le réseau ${NET_TXT[st.mode]} réel (OpenStreetMap${st.mode === 'voiture' ? ', sens uniques compris, hors trafic' : ''}).</span></p>`;
+  if (s === 'error') return `<p class="netinfo err"><b>!</b><span>Service d'itinéraire injoignable : ordre et distances estimés à vol d'oiseau (+ 30 %).</span><button type="button" class="retry" data-retry>Réessayer</button></p>`;
+  return `<p class="netinfo wait"><b>…</b><span>Chargement des temps de trajet réels ; estimation à vol d'oiseau en attendant.</span></p>`;
+}
+
+function render() {
+  const s = startIdx();
+  const card = $('#startCard');
+  fillSelect();
+  if (s < 0) {
+    card.className = 'startcard empty';
+    card.textContent = "Touchez un panneau sur la carte, puis « Partir d'ici ».";
+  } else {
+    card.className = 'startcard';
+    card.innerHTML = `<span class="dot">1</span><div><b>${esc(P[s].a)}</b>${P[s].c ? `<small>${esc(P[s].c)}</small>` : ''}</div>`;
+  }
+  if (st.tab === 'sector') renderChips();
+  const has = route.length > 0;
+  $('#empty').hidden = has; $('#emptySec').hidden = has;
+  if (!has) { $('#summary').innerHTML = ''; $('#tools').innerHTML = ''; $('#stops').innerHTML = ''; updateProgress(); return; }
+
+  const t = stats();
+  const gi = st.tab === 'sector' ? curGroup() : -1;
+  const secHead = gi >= 0 ? `<p class="sec-t" style="--gc:${GCOL[gi]}"><i></i>Secteur ${esc(GROUPS[gi].label)}</p>` : '';
+  $('#summary').innerHTML = route.length < 2 && gi < 0
+    ? '<p class="note">Tous les autres panneaux sont déjà cochés « fait ». Désactivez « Ne pas proposer les panneaux déjà faits » pour les inclure.</p>'
+    : secHead + `<div class="stats">
+        <div><b>${route.length}</b><span>panneaux</span></div>
+        <div><b>${fmtKm(t.dist)}</b><span>${MODE_TXT[st.mode]}</span></div>
+        <div><b>${fmtDur(t.travel + t.glue)}</b><span>au total</span></div>
+      </div>
+      ${netInfo()}
+      <p class="note">≈ ${fmtDur(t.travel)} de trajet + ${t.glue} min de collage (${GLUE_MIN} min par panneau).</p>`;
+
+  $('#tools').innerHTML = route.length < 2 ? '' :
+    `<button type="button" class="btn" data-copyall><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>Copier la feuille de route <span aria-hidden="true">→</span></button>` +
+    gmapsLinks().map(g => `<a class="btn ghost" href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.label)}</a>`).join('');
+
+  $('#stops').innerHTML = route.map((i, k) => {
+    const p = P[i], d = done.has(p.id), lg = t.legs[k];
+    return `<li class="stop${k === 0 ? ' first' : ''}${d ? ' is-done' : ''}" data-row="${i}">
+      <span class="n" aria-hidden="true">${k + 1}</span>
+      <div>
+        <button type="button" class="addr" data-focus="${i}" aria-label="Voir sur la carte : ${esc(p.a)}">${esc(p.a)}</button>
+        ${p.c ? `<p class="cmp">${esc(p.c)}</p>` : ''}
+        <p class="leg">${k === 0 ? 'Départ' : `<span class="nw">${fmtKm(lg.d)}</span> · <span class="nw">${fmtDur(lg.t / 60)}</span> depuis l'étape ${k}`}</p>
+        <div class="acts">
+          <button type="button" class="btn sm ghost" data-copy="${i}" aria-label="Copier l'adresse">Copier</button>
+          <a class="btn sm" href="${esc(waze(p))}" target="_blank" rel="noopener">Waze</a>
+          <label class="chk"><input type="checkbox" data-done="${i}"${d ? ' checked' : ''}>Fait</label>
+        </div>
+      </div>
+    </li>`;
+  }).join('') + (t.back
+    ? `<li class="back"><span>↩</span><span>Retour au départ (${esc(P[route[0]].a)}) : ${fmtKm(t.back.d)} · ${fmtDur(t.back.t / 60)}</span></li>` : '');
+  updateProgress();
+}
+
+function renderChips() {
+  $('#chips').innerHTML = GROUPS.map((g, gi) => {
+    const total = g.idx.length, nDone = g.idx.filter(i => done.has(P[i].id)).length;
+    const km = stats(presetRoute(gi)).dist;
+    const sub = nDone === total ? 'Terminé ✓'
+      : `${st.skip && nDone ? `${total - nDone} à faire sur ${total}` : `${total} panneaux`} · <span class="nw">${fmtKm(km)}</span>`;
+    return `<button type="button" class="chip${nDone === total ? ' all-done' : ''}" data-group="${esc(g.key)}" aria-pressed="${g.key === st.group}" style="--gc:${GCOL[gi]}">
+      <i></i><b>${esc(g.label)}</b><small>${sub}</small></button>`;
+  }).join('');
+}
+
+const bySort = P.slice().sort((x, y) => x.a.localeCompare(y.a, 'fr', { sensitivity: 'base' }));
+function fillSelect() {
+  const sel = $('#startSel');
+  sel.innerHTML = '<option value="">Choisir le départ dans la liste…</option>' + bySort.map(p =>
+    `<option value="${p.i}">${esc(p.a)}${p.c ? ' – ' + esc(p.c) : ''}${done.has(p.id) ? ' (fait)' : ''}</option>`).join('');
+  sel.value = '';
+}
+
+function updateProgress() {
+  const n = P.filter(p => done.has(p.id)).length;
+  $('#doneCount').textContent = n; $('#total').textContent = NP;
+  $('#doneBar').style.width = (n / NP * 100) + '%';
+}
+
+function roadmapText() {
+  const t = stats();
+  const gi = st.tab === 'sector' ? curGroup() : -1;
+  const lines = [`Session collage${gi >= 0 ? ` – secteur ${GROUPS[gi].label}` : ''} : ${route.length} panneaux d'expression libre (≈ ${fmtKm(t.dist)} ${MODE_TXT[st.mode]}, ≈ ${fmtDur(t.travel + t.glue)})`,
+    roadMode() ? `Itinéraire calculé sur le réseau ${NET_TXT[st.mode]} réel (OpenStreetMap).` : 'Distances estimées à vol d\'oiseau.', ''];
+  route.forEach((i, k) => {
+    const p = P[i];
+    lines.push(`${k + 1}. ${addr(p)}${p.c ? ` (${p.c})` : ''}${done.has(p.id) ? ' [fait]' : ''}`);
+    lines.push(`   Waze : ${waze(p)}`);
+  });
+  if (t.back) lines.push(`Retour au départ : ${addr(P[route[0]])}`);
+  return lines.join('\n');
+}
+
+/* ---------- Actions ---------- */
+function setStart(i, fit) {
+  st.start = P[i].id; st.tab = 'custom'; saveSet(); compute(fit);
+  $('#panel').scrollTo({ top: 0, behavior: 'smooth' });
+}
+function selectGroup(key) { st.tab = 'sector'; st.group = key; saveSet(); compute(true); }
+
+function toggleDone(i) {
+  const id = P[i].id;
+  if (done.has(id)) done.delete(id); else done.add(id);
+  saveDone();
+  markers[i].setIcon(icon(i));
+  const row = document.querySelector(`[data-row="${i}"]`);
+  if (row) {
+    row.classList.toggle('is-done', done.has(id));
+    const cb = row.querySelector('[data-done]'); if (cb) cb.checked = done.has(id);
+  }
+  updateProgress(); fillSelect();
+  if (st.tab === 'sector') renderChips();
+  toast(done.has(id) ? `Fait : ${P[i].a}` : `Décoché : ${P[i].a}`);
+}
+
+let toastT = 0;
+function toast(msg) {
+  const el = $('#toast'); el.textContent = msg; el.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2400);
+}
+
+async function copy(text, msg) {
+  let ok = false;
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); ok = true; } } catch (e) {}
+  if (!ok) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+  }
+  toast(ok ? msg : 'Copie impossible : sélectionnez le texte à la main');
+}
+
+$('#panel').addEventListener('click', e => {
+  const tb = e.target.closest('.tabs [data-tab]');
+  if (tb) { if (st.tab !== tb.dataset.tab) { st.tab = tb.dataset.tab; saveSet(); compute(true); } return; }
+  const g = e.target.closest('[data-group]');
+  if (g) { selectGroup(g.dataset.group); return; }
+  if (e.target.closest('[data-retry]')) { netState[st.mode] = null; loadNet(st.mode); return; }
+  const c = e.target.closest('[data-copy]');
+  if (c) { const p = P[+c.dataset.copy]; copy(addr(p), `Copié : ${addr(p)}`); return; }
+  if (e.target.closest('[data-copyall]')) { copy(roadmapText(), 'Feuille de route copiée'); return; }
+  const f = e.target.closest('[data-focus]');
+  if (f) { const i = +f.dataset.focus; map.setView([P[i].lat, P[i].lon], Math.max(map.getZoom(), 16)); markers[i].openPopup(); }
+});
+$('#panel').addEventListener('change', e => {
+  const cb = e.target.closest('[data-done]');
+  if (cb) toggleDone(+cb.dataset.done);
+});
+
+$('#startSel').addEventListener('change', e => { if (e.target.value !== '') setStart(+e.target.value, true); });
+nRange.addEventListener('input', () => { st.n = +nRange.value; nOut.textContent = st.n; saveSet(); compute(false); });
+nRange.addEventListener('change', fitRoute);
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => {
+  st.mode = r.value; saveSet(); applyMatrix(); compute(false); loadNet(st.mode);
+}));
+$('#loopChk').addEventListener('change', e => { st.loop = e.target.checked; saveSet(); compute(true); });
+$('#skipChk').addEventListener('change', e => { st.skip = e.target.checked; saveSet(); compute(true); });
+
+$('#resetBtn').addEventListener('click', () => {
+  if (!done.size) { toast('Aucun panneau coché'); return; }
+  let ok = true;
+  try { ok = window.confirm(`Décocher les ${done.size} panneaux marqués « fait » ?`); } catch (e) {}
+  if (!ok) return;
+  done.clear(); saveDone(); compute(false);
+  toast('Tous les panneaux sont décochés');
+});
+
+const geoBtn = $('#geoBtn'), geoLabel = geoBtn.innerHTML;
+geoBtn.addEventListener('click', () => {
+  if (!navigator.geolocation) { toast('Localisation indisponible sur cet appareil'); return; }
+  geoBtn.disabled = true; geoBtn.textContent = 'Localisation…';
+  const reset = () => { geoBtn.disabled = false; geoBtn.innerHTML = geoLabel; };
+  navigator.geolocation.getCurrentPosition(pos => {
+    reset();
+    const me = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+    if (meMarker) map.removeLayer(meMarker);
+    meMarker = L.marker([me.lat, me.lon], { icon: L.divIcon({ className: 'pinw', html: '<div class="me"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), interactive: false, zIndexOffset: 3000 }).addTo(map);
+    let bi = -1, bd = Infinity;
+    P.forEach(p => { if (st.skip && done.has(p.id)) return; const d = hav(me, p); if (d < bd) { bd = d; bi = p.i; } });
+    if (bi < 0) { toast('Tous les panneaux sont déjà faits'); return; }
+    setStart(bi, true);
+    toast(`Départ : ${P[bi].a} (à ${fmtKm(bd)} de vous)`);
+  }, err => {
+    reset();
+    toast(err.code === 1 ? 'Autorisez la localisation pour ce site dans le navigateur' : 'Position introuvable, réessayez');
+  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+});
+
+/* ---------- Démarrage ---------- */
+nRange.value = st.n; nOut.textContent = st.n;
+const modeInput = document.querySelector(`input[name=mode][value="${st.mode}"]`); if (modeInput) modeInput.checked = true;
+$('#loopChk').checked = !!st.loop; $('#skipChk').checked = !!st.skip;
+applyMatrix();
+compute(true);
+updateProgress();
+loadNet(st.mode);
+
+}
+</script>
+</body>
+</html>
